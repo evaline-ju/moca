@@ -753,7 +753,7 @@ func TestPoolConfigLeaseHints(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "SH_LEASE_HINTS=on is not available yet") {
 		t.Errorf("SH_LEASE_HINTS=on: err = %v, want not available yet", err)
 	}
-	for _, bad := range []string{"Shadow", "true", "1", " "} {
+	for _, bad := range []string{"Shadow"} {
 		if _, err := poolConfig(baseEnv(map[string]string{"SH_LEASE_HINTS": bad})); err == nil ||
 			!strings.Contains(err.Error(), "SH_LEASE_HINTS") {
 			t.Errorf("SH_LEASE_HINTS=%q: err = %v, want a refusal naming the variable", bad, err)

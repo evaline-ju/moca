@@ -9,26 +9,38 @@ import (
 
 // Ruling P5-R37: a microVM worker advertises CapabilityLeaseProcessesV1 in Hello when,
 // and only when, it can serve the process kinds (LeaseProcessesSupported), so the relay
-// refuses a process kind before it reaches a worker that would run it as a command.
-func TestHelloCapabilitiesAdvertiseLeaseProcessesOnlyWhenSupported(t *testing.T) {
+// refuses a process kind before it reaches a worker that would run it as a command. It
+// advertises CapabilityLeaseHintsV1 once when it serves leases and its hints are not off;
+// the relay sends hints only to a worker that does.
+func TestHelloCapabilitiesAdvertiseLeaseCapabilities(t *testing.T) {
 	probed := []string{"bash", "git", "python3"}
+	lease := []string{FeatureLeaseV1}
 	cases := []struct {
-		name     string
-		vmm      VMMKind
-		features []string
-		want     bool
+		name      string
+		vmm       VMMKind
+		features  []string
+		hints     LeaseHintsMode
+		want      bool
+		wantHints int
 	}{
-		{"firecracker with lease-v1 and lease-processes-v1", Firecracker, []string{FeatureLeaseV1, FeatureLeaseProcessesV1}, true},
-		{"firecracker with lease-v1 only", Firecracker, []string{FeatureLeaseV1}, false},
-		{"firecracker with lease-processes-v1 but no lease-v1", Firecracker, []string{FeatureLeaseProcessesV1}, false},
-		{"firecracker with no features", Firecracker, nil, false},
-		{"cloud hypervisor with both features", CloudHypervisor, []string{FeatureLeaseV1, FeatureLeaseProcessesV1}, false},
+		{"firecracker with lease-v1 and lease-processes-v1", Firecracker, []string{FeatureLeaseV1, FeatureLeaseProcessesV1}, LeaseHintsOff, true, 0},
+		{"firecracker with lease-v1 only", Firecracker, lease, LeaseHintsOff, false, 0},
+		{"firecracker with lease-processes-v1 but no lease-v1", Firecracker, []string{FeatureLeaseProcessesV1}, LeaseHintsOff, false, 0},
+		{"firecracker with no features", Firecracker, nil, LeaseHintsOff, false, 0},
+		{"cloud hypervisor with both features", CloudHypervisor, []string{FeatureLeaseV1, FeatureLeaseProcessesV1}, LeaseHintsOff, false, 0},
+		{"shadow with lease", Firecracker, lease, LeaseHintsShadow, false, 1},
+		{"shadow without lease-v1", Firecracker, nil, LeaseHintsShadow, false, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := HelloCapabilities(Config{VMM: c.vmm, ManifestFeatures: c.features}, probed)
+			// The manifest's own copy of the reserved hints name is never passed on.
+			got := HelloCapabilities(Config{VMM: c.vmm, ManifestFeatures: c.features, LeaseHints: c.hints},
+				append(slices.Clone(probed), CapabilityLeaseHintsV1))
 			if has := slices.Contains(got, CapabilityLeaseProcessesV1); has != c.want {
 				t.Fatalf("HelloCapabilities = %v: has %s = %v, want %v", got, CapabilityLeaseProcessesV1, has, c.want)
+			}
+			if n := countOf(got, CapabilityLeaseHintsV1); n != c.wantHints {
+				t.Fatalf("HelloCapabilities = %v: %s %d times, want %d", got, CapabilityLeaseHintsV1, n, c.wantHints)
 			}
 			// The probed capabilities pass through unchanged and in order.
 			if !slices.Equal(got[:len(probed)], probed) {
@@ -38,32 +50,6 @@ func TestHelloCapabilitiesAdvertiseLeaseProcessesOnlyWhenSupported(t *testing.T)
 	}
 	if CapabilityLeaseProcessesV1 != "sbx:lease-processes-v1" {
 		t.Fatalf("CapabilityLeaseProcessesV1 = %q: the relay matches the exact string sbx:lease-processes-v1", CapabilityLeaseProcessesV1)
-	}
-}
-
-// A microVM worker advertises CapabilityLeaseHintsV1 when it serves leases and its hints are
-// not off; the relay sends hints only to a worker that does.
-func TestHelloCapabilitiesAdvertiseLeaseHints(t *testing.T) {
-	lease := []string{FeatureLeaseV1}
-	cases := []struct {
-		name     string
-		vmm      VMMKind
-		features []string
-		hints    LeaseHintsMode
-		want     int
-	}{
-		{"shadow with lease", Firecracker, lease, LeaseHintsShadow, 1},
-		{"off with lease", Firecracker, lease, LeaseHintsOff, 0},
-		{"shadow without lease-v1", Firecracker, nil, LeaseHintsShadow, 0},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got := HelloCapabilities(Config{VMM: c.vmm, ManifestFeatures: c.features, LeaseHints: c.hints},
-				[]string{"bash", CapabilityLeaseHintsV1})
-			if n := countOf(got, CapabilityLeaseHintsV1); n != c.want {
-				t.Fatalf("HelloCapabilities = %v: %s %d times, want %d", got, CapabilityLeaseHintsV1, n, c.want)
-			}
-		})
 	}
 	if CapabilityLeaseHintsV1 != "sbx:lease-hints-v1" {
 		t.Fatalf("CapabilityLeaseHintsV1 = %q: the relay matches the exact string sbx:lease-hints-v1", CapabilityLeaseHintsV1)

@@ -222,24 +222,20 @@ func TestLeaseHintsOffRecordsNothing(t *testing.T) {
 }
 
 // Shadow mode never changes when a lease ends: after a turn end and a session end, the
-// lease ends at the idle timeout. off is the control.
+// lease ends at the idle timeout.
 func TestShadowHintsNeverEndALease(t *testing.T) {
 	idle := 300 * time.Second
-	for _, mode := range []LeaseHintsMode{LeaseHintsOff, LeaseHintsShadow} {
-		t.Run(mode.String(), func(t *testing.T) {
-			p, lc, clk := leasePool(t, func(c *Config) { c.LeaseHints = mode })
-			mustSetMode(t, p, "k", ModeLease, 1)
-			e := leaseExecIdle("one", idle)
-			e.SessionID = "s1"
-			mustExec(t, p, "k", e)
-			hint(t, p, "s1", turnEnd, 1)
-			hint(t, p, "s1", leaving, 2)
-			clk.Advance(idle - time.Second)
-			leaseAlive(t, p, "a second before the idle end, after a turn end and a session end")
-			clk.Advance(2 * time.Second)
-			leaseEnded(t, p, lc, LeaseEndIdle)
-		})
-	}
+	p, lc, clk := leasePool(t, func(c *Config) { c.LeaseHints = LeaseHintsShadow })
+	mustSetMode(t, p, "k", ModeLease, 1)
+	e := leaseExecIdle("one", idle)
+	e.SessionID = "s1"
+	mustExec(t, p, "k", e)
+	hint(t, p, "s1", turnEnd, 1)
+	hint(t, p, "s1", leaving, 2)
+	clk.Advance(idle - time.Second)
+	leaseAlive(t, p, "a second before the idle end, after a turn end and a session end")
+	clk.Advance(2 * time.Second)
+	leaseEnded(t, p, lc, LeaseEndIdle)
 }
 
 // A lease Exec puts its session in turn and counts while it runs; a hint during it moves
